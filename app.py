@@ -255,10 +255,91 @@ with col2:
         format_func=lambda value: f"{value} stop(s)"
     )
 
-st.caption(
-    "Latitude and longitude are generated automatically using a randomly selected "
-    "coordinate record from the training dataset with a similar route distance."
-)
+# -------------------------------------------------
+# SIMULATED, USER-EDITABLE COORDINATES
+# -------------------------------------------------
+
+# Keep one simulated coordinate set in session state so it does not change on
+# every Streamlit rerun. A new set is generated when route distance changes,
+# or when the user clicks the regenerate button.
+coordinate_widget_columns = {
+    "origin_latitude": "origin_latitude_input",
+    "origin_longitude": "origin_longitude_input",
+    "destination_latitude": "destination_latitude_input",
+    "destination_longitude": "destination_longitude_input",
+}
+
+
+def save_simulated_coordinates(distance_km):
+    selected = choose_simulated_coordinates(distance_km, coordinate_reference)
+    for source_column, widget_key in coordinate_widget_columns.items():
+        st.session_state[widget_key] = float(selected[source_column])
+    st.session_state["coordinate_distance_reference"] = float(distance_km)
+
+
+# Generate an initial coordinate set, or refresh it when the entered distance
+# changes. This runs before the coordinate number_input widgets are created.
+previous_coordinate_distance = st.session_state.get("coordinate_distance_reference")
+if (
+    previous_coordinate_distance is None
+    or abs(float(previous_coordinate_distance) - float(route_distance_km)) > 1e-9
+    or any(key not in st.session_state for key in coordinate_widget_columns.values())
+):
+    save_simulated_coordinates(route_distance_km)
+
+with st.expander("📍 Simulated Coordinates (You Can Edit These)", expanded=False):
+    st.caption(
+        "The app initially generates a coordinate pair from a training-data record "
+        "with a route distance similar to the value entered above. You can edit any "
+        "latitude or longitude below. These are simulated coordinates, not live GPS."
+    )
+
+    if st.button("🎲 Generate Another Coordinate Set", key="regenerate_coordinates"):
+        # Update values before rendering the number_input widgets on this rerun.
+        save_simulated_coordinates(route_distance_km)
+
+    coordinate_col1, coordinate_col2 = st.columns(2)
+
+    with coordinate_col1:
+        origin_latitude = st.number_input(
+            "Origin Latitude",
+            min_value=-90.0,
+            max_value=90.0,
+            step=0.000001,
+            format="%.6f",
+            key="origin_latitude_input"
+        )
+        destination_latitude = st.number_input(
+            "Destination Latitude",
+            min_value=-90.0,
+            max_value=90.0,
+            step=0.000001,
+            format="%.6f",
+            key="destination_latitude_input"
+        )
+
+    with coordinate_col2:
+        origin_longitude = st.number_input(
+            "Origin Longitude",
+            min_value=-180.0,
+            max_value=180.0,
+            step=0.000001,
+            format="%.6f",
+            key="origin_longitude_input"
+        )
+        destination_longitude = st.number_input(
+            "Destination Longitude",
+            min_value=-180.0,
+            max_value=180.0,
+            step=0.000001,
+            format="%.6f",
+            key="destination_longitude_input"
+        )
+
+    st.caption(
+        f"Coordinates were initially simulated using route distance: "
+        f"{route_distance_km:.2f} km. Manual edits are used for the prediction."
+    )
 
 # -------------------------------------------------
 # PREDICT BUTTON
@@ -272,21 +353,16 @@ predict = st.button("🚀 Predict Delivery Time")
 
 if predict:
 
-    # Select a plausible coordinate example based on route distance.
-    # These are simulated reference coordinates, not live GPS locations.
-    selected_coordinates = choose_simulated_coordinates(
-        route_distance_km,
-        coordinate_reference
-    )
-
+    # Use the simulated coordinates currently shown in the editable inputs.
+    # If the user changed any value, the edited value is passed to the model.
     input_df = pd.DataFrame({
         "vegetable_type": [vegetable_type],
         "shelf_life_days": [shelf_life_days],
         "time_of_day": [time_of_day],
-        "origin_latitude": [selected_coordinates["origin_latitude"]],
-        "origin_longitude": [selected_coordinates["origin_longitude"]],
-        "destination_latitude": [selected_coordinates["destination_latitude"]],
-        "destination_longitude": [selected_coordinates["destination_longitude"]],
+        "origin_latitude": [origin_latitude],
+        "origin_longitude": [origin_longitude],
+        "destination_latitude": [destination_latitude],
+        "destination_longitude": [destination_longitude],
         "route_distance_km": [route_distance_km],
         "terrain_type": [terrain_type],
         "number_of_stops": [number_of_stops],
@@ -345,9 +421,9 @@ if predict:
     with st.expander("View prediction inputs and simulated coordinates"):
         st.dataframe(input_df, use_container_width=True)
         st.caption(
-            "The coordinate pair was sampled from a training-dataset record selected "
-            "from the 25 records closest to your entered route distance. It is not an "
-            "actual pickup/delivery location and should be treated as a simulation."
+            "The initial coordinate values were sampled from a training-dataset record "
+            "among the 25 closest route-distance records. Any manual edits made above "
+            "are included in this prediction. Coordinates are simulated, not live GPS."
         )
 
     st.markdown("---")
